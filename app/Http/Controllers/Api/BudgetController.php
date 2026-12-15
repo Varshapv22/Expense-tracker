@@ -9,7 +9,7 @@ class BudgetController extends Controller
 {
     public function show(Request $request)
     {
-        return $request->user()->budget;
+        return ['monthly_limit' => $request->user()->budget?->monthly_limit ?? 0, 'spent' => $request->user()->transactions()->where('type', 'expense')->whereBetween('transaction_date', [now()->startOfMonth()->toDateString(), now()->endOfMonth()->toDateString()])->sum('amount')];
     }
 
     public function store(Request $request)

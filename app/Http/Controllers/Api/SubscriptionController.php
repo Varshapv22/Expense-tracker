@@ -17,7 +17,7 @@ class SubscriptionController extends Controller
     {
         $data = $request->validate([
             'name' => 'required|string|max:255',
-            'amount' => 'required|numeric',
+            'amount' => 'required|numeric|min:0.01',
             'billing_cycle' => 'in:weekly,monthly,yearly',
             'next_billing_date' => 'required|date',
             'category_id' => 'nullable|exists:categories,id',
@@ -38,6 +38,7 @@ class SubscriptionController extends Controller
     public function show(Request $request, Subscription $subscription)
     {
         abort_unless($subscription->user_id === $request->user()->id, 403);
+
         return $subscription;
     }
 
@@ -47,7 +48,7 @@ class SubscriptionController extends Controller
 
         $data = $request->validate([
             'name' => 'sometimes|string|max:255',
-            'amount' => 'sometimes|numeric',
+            'amount' => 'sometimes|numeric|min:0.01',
             'billing_cycle' => 'in:weekly,monthly,yearly',
             'next_billing_date' => 'sometimes|date',
             'category_id' => 'nullable|exists:categories,id',
@@ -63,6 +64,7 @@ class SubscriptionController extends Controller
         }
 
         $subscription->update($data);
+
         return $subscription;
     }
 
@@ -70,6 +72,7 @@ class SubscriptionController extends Controller
     {
         abort_unless($subscription->user_id === $request->user()->id, 403);
         $subscription->delete();
+
         return response()->noContent();
     }
 }

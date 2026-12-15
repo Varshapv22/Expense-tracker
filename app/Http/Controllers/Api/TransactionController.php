@@ -7,24 +7,99 @@ use App\Models\Account;
 use App\Models\Category;
 use App\Models\Transaction;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 
 class TransactionController extends Controller
 {
-    public function index(Request $request)
+    private function filtered(Request $request)
     {
-        $query = $request->user()->transactions()
-            ->with(['account', 'toAccount', 'category'])
-            ->orderByDesc('transaction_date')
-            ->orderByDesc('id');
-
-        if ($request->filled('account_id')) {
-            $accountId = $request->query('account_id');
-            $query->where(function ($q) use ($accountId) {
-                $q->where('account_id', $accountId)->orWhere('to_account_id', $accountId);
-            });
+        $data = $request->validate([
+            'search' => 'nullable|string|max:255', 'type' => 'nullable|in:income,expense,transfer',
+            'account_id' => 'nullable|integer', 'category_id' => 'nullable|integer',
+            'from' => 'nullable|date', 'to' => 'nullable|date'.($request->filled('from') ? '|after_or_equal:from' : ''),
+            'min_amount' => 'nullable|numeric|min:0', 'max_amount' => 'nullable|numeric|min:0'.($request->filled('min_amount') ? '|gte:min_amount' : ''),
+        ]);
+        $query = $request->user()->transactions()->with(['account', 'toAccount', 'category'])->orderByDesc('transaction_date')->orderByDesc('id');
+        if (! empty($data['search'])) {
+            $query->where(fn ($q) => $q->where('title', 'like', '%'.$data['search'].'%')->orWhere('note', 'like', '%'.$data['search'].'%'));
+        }
+        foreach (['type', 'category_id'] as $field) {
+            if (! empty($data[$field])) {
+                $query->where($field, $data[$field]);
+            }
+        }
+        if (! empty($data['account_id'])) {
+            $query->where(fn ($q) => $q->where('account_id', $data['account_id'])->orWhere('to_account_id', $data['account_id']));
+        }
+        foreach (['from' => '>=', 'to' => '<='] as $field => $operator) {
+            if (! empty($data[$field])) {
+                $query->whereDate('transaction_date', $operator, $data[$field]);
+            }
+        }
+        foreach (['min_amount' => '>=', 'max_amount' => '<='] as $field => $operator) {
+            if (isset($data[$field])) {
+                $query->where('amount', $operator, $data[$field]);
+            }
         }
 
-        return $query->paginate(20);
+        return $query;
+    }
+
+    public function index(Request $request)
+    {
+        return $this->filtered($request)->paginate(20);
+    }
+
+    public function export(Request $request)
+    {
+        $query = $this->filtered($request);
+
+        return response()->streamDownload(function () use ($query) {
+            $file = fopen('php://output', 'w');
+            fputcsv($file, ['Date', 'Title', 'Type', 'Amount', 'Currency', 'Account', 'To account', 'Category', 'Note']);
+            foreach ($query->lazy(200) as $row) {
+                $cells = [$row->transaction_date->toDateString(), $row->title, $row->type, $row->amount, $row->account?->currency, $row->account?->name, $row->toAccount?->name, $row->category?->name, $row->note];
+                // Prevent spreadsheet software from interpreting user text as formulas.
+                $cells = array_map(fn ($cell) => preg_match('/^[\\s]*[=+@-]/u', (string) $cell) ? "'".$cell : ($cell ?? ''), $cells);
+                fputcsv($file, $cells);
+            }
+            fclose($file);
+        }, 'transactions.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    public function uploadReceipt(Request $request, Transaction $transaction)
+    {
+        abort_unless($transaction->user_id === $request->user()->id, 403);
+        $request->validate(['receipt' => 'required|file|mimes:jpg,jpeg,png,pdf|max:5120']);
+        $path = $request->file('receipt')->store('receipts', 'local');
+        abort_unless($path, 500, 'Unable to store receipt.');
+        $oldPath = $transaction->receipt_path;
+        $transaction->update(['receipt_path' => $path]);
+        if ($oldPath) {
+            Storage::disk('local')->delete($oldPath);
+        }
+
+        return $transaction;
+    }
+
+    public function receipt(Request $request, Transaction $transaction)
+    {
+        abort_unless($transaction->user_id === $request->user()->id, 403);
+        abort_unless($transaction->receipt_path && Storage::disk('local')->exists($transaction->receipt_path), 404);
+
+        return Storage::disk('local')->download($transaction->receipt_path, 'receipt-'.$transaction->id.'.'.pathinfo($transaction->receipt_path, PATHINFO_EXTENSION));
+    }
+
+    public function deleteReceipt(Request $request, Transaction $transaction)
+    {
+        abort_unless($transaction->user_id === $request->user()->id, 403);
+        $oldPath = $transaction->receipt_path;
+        $transaction->update(['receipt_path' => null]);
+        if ($oldPath) {
+            Storage::disk('local')->delete($oldPath);
+        }
+
+        return response()->noContent();
     }
 
     public function store(Request $request)
@@ -48,6 +123,7 @@ class TransactionController extends Controller
     public function show(Request $request, Transaction $transaction)
     {
         abort_unless($transaction->user_id === $request->user()->id, 403);
+
         return $transaction->load(['account', 'toAccount', 'category']);
     }
 
@@ -69,13 +145,19 @@ class TransactionController extends Controller
         $this->authorizeOwnedResources($request, $data);
 
         $transaction->update($data);
+
         return $transaction;
     }
 
     public function destroy(Request $request, Transaction $transaction)
     {
         abort_unless($transaction->user_id === $request->user()->id, 403);
+        $path = $transaction->receipt_path;
         $transaction->delete();
+        if ($path) {
+            Storage::disk('local')->delete($path);
+        }
+
         return response()->noContent();
     }
 

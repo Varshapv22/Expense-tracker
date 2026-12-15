@@ -17,7 +17,7 @@ class BillController extends Controller
     {
         $data = $request->validate([
             'name' => 'required|string|max:255',
-            'amount' => 'required|numeric',
+            'amount' => 'required|numeric|min:0.01',
             'due_date' => 'required|date',
             'recurrence' => 'in:none,weekly,monthly,yearly',
             'category_id' => 'nullable|exists:categories,id',
@@ -38,6 +38,7 @@ class BillController extends Controller
     public function show(Request $request, Bill $bill)
     {
         abort_unless($bill->user_id === $request->user()->id, 403);
+
         return $bill;
     }
 
@@ -47,7 +48,7 @@ class BillController extends Controller
 
         $data = $request->validate([
             'name' => 'sometimes|string|max:255',
-            'amount' => 'sometimes|numeric',
+            'amount' => 'sometimes|numeric|min:0.01',
             'due_date' => 'sometimes|date',
             'recurrence' => 'in:none,weekly,monthly,yearly',
             'category_id' => 'nullable|exists:categories,id',
@@ -63,6 +64,7 @@ class BillController extends Controller
         }
 
         $bill->update($data);
+
         return $bill;
     }
 
@@ -70,6 +72,7 @@ class BillController extends Controller
     {
         abort_unless($bill->user_id === $request->user()->id, 403);
         $bill->delete();
+
         return response()->noContent();
     }
 }

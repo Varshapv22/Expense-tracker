@@ -8,9 +8,13 @@ use App\Http\Controllers\Api\Admin\UserController as AdminUserController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BillController;
 use App\Http\Controllers\Api\BudgetController;
+use App\Http\Controllers\Api\CategoryBudgetController;
 use App\Http\Controllers\Api\CategoryController;
 use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\DebtController;
+use App\Http\Controllers\Api\PasswordController;
+use App\Http\Controllers\Api\RecurringTransactionController;
+use App\Http\Controllers\Api\ReminderController;
 use App\Http\Controllers\Api\SubscriptionController;
 use App\Http\Controllers\Api\SummaryController;
 use App\Http\Controllers\Api\TransactionController;
@@ -20,6 +24,9 @@ use Illuminate\Support\Facades\Route;
 Route::get('/ping', function () {
     return response()->json(['ok' => true]);
 });
+
+Route::post('/forgot-password', [PasswordController::class, 'forgot'])->middleware('throttle:5,1');
+Route::post('/reset-password', [PasswordController::class, 'reset'])->middleware('throttle:5,1');
 
 Route::post('/register', [AuthController::class, 'register']);
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:6,1');
@@ -31,6 +38,13 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
 
     Route::post('/logout', [AuthController::class, 'logout']);
 
+    Route::get('/transactions/export', [TransactionController::class, 'export']);
+    Route::post('/transactions/{transaction}/receipt', [TransactionController::class, 'uploadReceipt']);
+    Route::get('/transactions/{transaction}/receipt', [TransactionController::class, 'receipt']);
+    Route::delete('/transactions/{transaction}/receipt', [TransactionController::class, 'deleteReceipt']);
+    Route::apiResource('category-budgets', CategoryBudgetController::class)->only(['index', 'store', 'destroy']);
+    Route::apiResource('recurring-transactions', RecurringTransactionController::class)->only(['index', 'store', 'update', 'destroy']);
+    Route::get('/reminders', ReminderController::class);
     Route::apiResource('transactions', TransactionController::class);
     Route::apiResource('accounts', AccountController::class);
     Route::apiResource('categories', CategoryController::class);

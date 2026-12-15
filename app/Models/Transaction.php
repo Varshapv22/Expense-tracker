@@ -9,6 +9,8 @@ class Transaction extends Model
 {
     protected $fillable = [
         'user_id',
+        'recurring_transaction_id',
+        'receipt_path',
         'account_id',
         'to_account_id',
         'category_id',
